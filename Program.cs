@@ -12,8 +12,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Phoenix Drover")]
 [assembly: AssemblyDescription("Direct mode installer for Discord Phoenix")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyFileVersion("1.2.2.0")]
 
 internal static class Package
 {
@@ -39,6 +39,25 @@ internal static class Package
     internal static bool Installed(string dir) {
         return Names.All(n => File.Exists(Path.Combine(dir, n)) && Hash(File.ReadAllBytes(Path.Combine(dir, n))) == Hash(Bytes(n)));
     }
+    static Dictionary<string, byte[]> ReadFiles(string dir) {
+        return Names.ToDictionary(n => n, n => {
+            string path = Path.Combine(dir, n);
+            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        });
+    }
+    internal static bool PreviousReleaseInstalled(string dir) {
+        return MatchesPreviousRelease(ReadFiles(dir));
+    }
+    static bool MatchesPreviousRelease(Dictionary<string, byte[]> files) {
+        if (files.Values.Any(bytes => bytes == null)) return false;
+
+        // SHA-256 of the embedded files from the two published Windows installers.
+        string dll = Hash(files["CoreMessaging.dll"]);
+        return (dll == "45-5B-5A-3B-CB-42-60-4D-3E-5F-BD-B9-32-11-71-04-89-92-9E-D1-64-CA-08-8E-6D-80-EF-33-2E-09-9C-C5"    // v1.2.0
+             || dll == "5C-A0-73-E5-99-03-21-CE-D1-32-09-D8-3B-F7-7F-0B-63-8D-1A-FB-5E-54-D2-AD-03-87-59-64-EE-5D-58-50") // v1.2.1
+            && Hash(files["drover.ini"]) == "21-79-E1-07-2F-80-E3-64-AD-46-C8-83-B4-35-C6-E0-12-5C-04-53-93-EB-0A-08-AA-DB-8F-5A-05-03-C0-7C"
+            && Hash(files["drover-packet.bin"]) == "F4-58-9C-57-74-9F-95-6B-B3-05-38-19-7A-52-1D-70-05-F8-B0-A8-72-3B-47-07-E7-24-05-E5-1D-DA-C5-0A";
+    }
     internal static void CheckClosed() {
         foreach (var p in Process.GetProcesses()) {
             using (p) {
@@ -53,8 +72,7 @@ internal static class Package
         if (!Valid(dir)) throw new IOException("Choose the phoenix-version folder that contains Discord.exe.");
         string backup = Path.Combine(dir, Backup);
         if (Directory.Exists(backup)) throw new IOException("A previous backup exists. Remove Direct Mode first, or restore that backup before trying again.");
-        var originals = new Dictionary<string, byte[]>();
-        foreach (string name in Names) originals[name] = File.Exists(Path.Combine(dir, name)) ? File.ReadAllBytes(Path.Combine(dir, name)) : null;
+        var originals = ReadFiles(dir);
         Directory.CreateDirectory(backup);
         try {
             foreach (var pair in originals) if (pair.Value != null) File.WriteAllBytes(Path.Combine(backup, pair.Key), pair.Value);
@@ -74,10 +92,14 @@ internal static class Package
     }
     internal static void Remove(string dir) {
         if (!Valid(dir) || !Owned(dir)) throw new IOException("No installation managed by this app was found in that folder.");
-        if (!Installed(dir)) throw new IOException("The installed files have changed. Your backup is in " + Path.Combine(dir, Backup) + ". Restore it manually to avoid losing changes.");
         string backup = Path.Combine(dir, Backup);
+        var installed = ReadFiles(dir);
+        bool matchesCurrent = Names.All(n => installed[n] != null && Hash(installed[n]) == Hash(Bytes(n)));
+        if (!matchesCurrent && !MatchesPreviousRelease(installed))
+            throw new IOException("The installed files are missing or unrecognized. Your backup is in " + backup + ". Use the original installer or restore the backup manually after saving any changes.");
         var originalNames = File.ReadAllLines(Path.Combine(backup, "manifest.txt")).Skip(1).ToArray();
-        if (originalNames.Any(n => !Names.Contains(n))) throw new IOException("The backup manifest is invalid.");
+        if (originalNames.Any(n => !Names.Contains(n)) || originalNames.Distinct().Count() != originalNames.Length)
+            throw new IOException("The backup manifest is invalid.");
         var originals = originalNames.ToDictionary(n => n, n => File.ReadAllBytes(Path.Combine(backup, n)));
         try {
             foreach (string name in Names) {
@@ -85,7 +107,7 @@ internal static class Package
                 else File.Delete(Path.Combine(dir, name));
             }
         } catch {
-            foreach (string name in Names) { try { File.WriteAllBytes(Path.Combine(dir, name), Bytes(name)); } catch { } }
+            foreach (string name in Names) { try { File.WriteAllBytes(Path.Combine(dir, name), installed[name]); } catch { } }
             throw;
         }
         Directory.Delete(backup, true);
@@ -225,6 +247,7 @@ internal sealed class MainForm : Form
         bool valid = path != null && Package.Valid(path);
         bool owned = valid && Package.Owned(path);
         bool installed = valid && Package.Installed(path);
+        bool previousRelease = owned && !installed && Package.PreviousReleaseInstalled(path);
         action.Enabled = valid;
         bool loaded = false, running = false, unavailable = false;
         if (valid && installed) foreach (string name in new[] { "Discord", "DiscordCanary", "DiscordPTB" }) foreach (var process in Process.GetProcessesByName(name)) using (process) {
@@ -238,6 +261,10 @@ internal sealed class MainForm : Form
         status.Text = !valid ? "Phoenix not found" : loaded ? "Loaded in Discord" : installed ? "Installed" : owned ? "Files changed" : "Not installed";
         note.Text = !valid ? "Select your Phoenix installation to get started." : owned && !installed ? "Your original files are backed up. Restore them before reinstalling." : loaded ? "Direct mode is loaded. No startup helper needed." : installed ? unavailable ? "Installed. Runtime status is unavailable." : running ? "Restart Discord to load Direct mode." : "Open Discord. Direct mode loads automatically." : "Quit Discord, then enable Direct mode.";
         action.Text = owned ? "Disable Direct Mode" : installed ? "Already installed" : "Enable Direct Mode";
+        if (previousRelease) {
+            status.Text = "Older release installed";
+            note.Text = "Disable Direct Mode, then enable it again to upgrade.";
+        }
         if (installed && !owned) { action.Enabled = false; note.Text = "These files were installed outside this app."; }
         folderLabel.Text = valid ? Path.GetFileName(Path.GetDirectoryName(path)) + " / " + Path.GetFileName(path).Replace("phoenix-", "") : "No installation selected";
         tips.SetToolTip(folderLabel,path ?? "Choose your Phoenix folder");

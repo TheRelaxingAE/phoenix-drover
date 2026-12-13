@@ -23,9 +23,23 @@ Releases are built by the public [GitHub Actions workflow](https://github.com/Th
 Get-FileHash .\PhoenixDrover.exe -Algorithm SHA256
 ```
 
+Starting with v1.2.2, you can also use the GitHub CLI to verify that the EXE came from this repository's release workflow:
+
+```powershell
+gh attestation verify .\PhoenixDrover.exe --repo TheRelaxingAE/phoenix-drover --signer-workflow TheRelaxingAE/phoenix-drover/.github/workflows/release.yml
+```
+
+GitHub attestations verify build provenance. Windows uses a separate Authenticode signature for publisher verification, and this installer is unsigned.
+
+## Upgrade from v1.2.0 or v1.2.1
+
+Quit Discord and open the new installer. Click **Disable Direct Mode** to restore your original files, then click **Enable Direct Mode** to install the new release. If you changed any installed files, save your changes and use the original installer or restore your backup manually.
+
 ## Status
 
-- **Not installed** — the required files are absent or differ from this release.
+- **Not installed** — no managed installation or matching files were detected.
+- **Older release installed** — the installer recognizes the files from v1.2.0 or v1.2.1 and can restore the original backup.
+- **Files changed** — the backup exists, but the files are missing or unrecognized.
 - **Installed** — the files are in place; open or restart Phoenix.
 - **Loaded in Discord** — Phoenix has loaded the local DLL. Test a call to confirm voice works on your network.
 
@@ -55,7 +69,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
 The script builds the Rust source in this repository, builds the installer, and checks installation and removal in a temporary folder. Cargo downloads the dependencies pinned by `rust/Cargo.lock`; the build does not fetch another engine repository. Output: `dist/PhoenixDrover.exe`. Nothing is installed into Discord during the build.
 
-Tag a version such as `v1.2.1` to build a GitHub release automatically.
+Tag a version such as `v1.2.2` to build a GitHub release automatically.
 
 ## Source
 
