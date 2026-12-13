@@ -1,0 +1,4 @@
+.build/
+dist/
+*.log
+self-test-error.txt
