@@ -5,8 +5,9 @@ Network engine: https://github.com/menleev/Drover-Rust
 Pinned revision: fc9e0284e930086fb8773e8b6f1e7973f2f87870
 Original project: https://github.com/hdrover/discord-drover
 
-The engine is fetched during the build, not vendored in this repository.
-It includes MinHook; the build copies its license into the release archive.
+The engine source is vendored in rust/ from the pinned revision above.
+It includes MinHook; its license is retained in rust/third_party/minhook/
+and the build copies it into the release archive.
 Upstream source and notices remain attributed to their respective authors.
 
 assets/drover-packet.bin is the 1,200-byte prefix used in the tested Direct

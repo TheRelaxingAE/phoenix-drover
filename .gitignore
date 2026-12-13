@@ -1,4 +1,5 @@
 .build/
 dist/
+rust/target/
 *.log
 self-test-error.txt

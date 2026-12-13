@@ -1,5 +1,7 @@
 # Phoenix Drover
 
+[![Build](https://github.com/TheRelaxingAE/phoenix-drover/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/TheRelaxingAE/phoenix-drover/actions/workflows/release.yml)
+
 A small Windows installer for Direct mode in Discord Phoenix.
 
 ## Install
@@ -12,6 +14,14 @@ A small Windows installer for Direct mode in Discord Phoenix.
 Phoenix must be enabled in Discord. The classic Electron client is not supported by this installer. Windows 10/11, x64.
 
 No proxy setup or startup helper. Close the installer when you're done.
+
+## Verify a download
+
+Releases are built by the public [GitHub Actions workflow](https://github.com/TheRelaxingAE/phoenix-drover/actions/workflows/release.yml). Download `SHA256SUMS.txt` alongside the EXE and compare it with:
+
+```powershell
+Get-FileHash .\PhoenixDrover.exe -Algorithm SHA256
+```
 
 ## Status
 
@@ -37,15 +47,23 @@ The loader explanation comes from upstream analysis. Local verification covered 
 
 ## Build
 
-Requires Git, Rust 1.100.0 with the Windows x64 MSVC target, and Visual Studio 2022 Build Tools with C++ and the Windows SDK. The UI uses the .NET Framework compiler included with Windows.
+Requires Rust 1.100.0 with the Windows x64 MSVC target, and Visual Studio 2022 Build Tools with C++ and the Windows SDK. The UI uses the .NET Framework compiler included with Windows.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 ```
 
-The script fetches the pinned Rust engine, builds the DLL and installer, and checks installation and removal in a temporary folder. Output: `dist/PhoenixDrover.exe`. Nothing is installed into Discord during the build.
+The script builds the Rust source in this repository, builds the installer, and checks installation and removal in a temporary folder. Cargo downloads the dependencies pinned by `rust/Cargo.lock`; the build does not fetch another engine repository. Output: `dist/PhoenixDrover.exe`. Nothing is installed into Discord during the build.
 
-Tag a version such as `v1.2.0` to build a GitHub release automatically.
+Tag a version such as `v1.2.1` to build a GitHub release automatically.
+
+## Source
+
+- [Program.cs](Program.cs): installer, UI, status, and file management.
+- [rust/crates/drover-coremsg](rust/crates/drover-coremsg): Phoenix DLL loading and Windows API forwarding.
+- [rust/crates/drover-hooks](rust/crates/drover-hooks): socket hooks and UDP handling.
+- [rust/crates/drover-core](rust/crates/drover-core): configuration, proxy, and folder utilities.
+- [rust/third_party/minhook](rust/third_party/minhook): native hook library and its license.
 
 ## Support
 
@@ -53,6 +71,6 @@ Having issues? Feel free to reach out on Discord: **@FA_X**.
 
 ## Credits
 
-Rust engine: [menleev/Drover-Rust](https://github.com/menleev/Drover-Rust), based on [hdrover/discord-drover](https://github.com/hdrover/discord-drover). This repository adds the compact C# installer and bundles a 1,200-byte UDP prefix. See [NOTICE](NOTICE) for the engine revision.
+Rust engine: [menleev/Drover-Rust](https://github.com/menleev/Drover-Rust), based on [hdrover/discord-drover](https://github.com/hdrover/discord-drover). The engine source is included under `rust/`. This repository adds the compact C# installer and bundles a 1,200-byte UDP prefix. See [NOTICE](NOTICE) for the engine revision.
 
 Not affiliated with Discord.

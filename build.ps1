@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$engineCommit = 'fc9e0284e930086fb8773e8b6f1e7973f2f87870'
 $cache = Join-Path $root '.build'
-$engine = Join-Path $cache 'engine'
+$engine = Join-Path $root 'rust'
+$rustTarget = Join-Path $cache 'rust-target'
 $out = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $cache,$out | Out-Null
 
@@ -10,17 +10,7 @@ function Check-Exit([string]$step) {
     if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)" }
 }
 
-if (-not (Test-Path -LiteralPath (Join-Path $engine '.git'))) {
-    git clone --quiet https://github.com/menleev/Drover-Rust.git $engine
-    Check-Exit 'Fetch engine'
-    git -C $engine checkout --quiet --detach $engineCommit
-    Check-Exit 'Pin engine'
-}
-$actualCommit = git -C $engine rev-parse HEAD
-Check-Exit 'Read engine revision'
-if ($actualCommit -ne $engineCommit) { throw 'Engine cache has the wrong revision. Use a clean .build directory.' }
-git -C $engine diff --quiet HEAD --
-Check-Exit 'Verify engine source'
+if (-not (Test-Path -LiteralPath (Join-Path $engine 'Cargo.toml'))) { throw 'Rust source is missing from rust/.' }
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Install Visual Studio Build Tools with C++ and the Windows SDK.' }
@@ -33,7 +23,9 @@ $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
 Check-Exit 'Load C++ tools'
 
 Push-Location $engine
+$previousTarget = $env:CARGO_TARGET_DIR
 try {
+    $env:CARGO_TARGET_DIR = $rustTarget
     $toolchain = '1.100.0'
     $stableVersion = & rustc +stable --version 2>$null
     if ($stableVersion -match '^rustc 1\.100\.0 ') { $toolchain = 'stable' }
@@ -41,7 +33,7 @@ try {
     Check-Exit 'Engine tests'
     cargo "+$toolchain" build --release --locked --target x86_64-pc-windows-msvc -p drover-coremsg
     Check-Exit 'Build engine'
-} finally { Pop-Location }
+} finally { $env:CARGO_TARGET_DIR = $previousTarget; Pop-Location }
 
 Add-Type -AssemblyName System.Drawing
 $bitmap = New-Object System.Drawing.Bitmap 64,64
@@ -58,7 +50,7 @@ $icon.Save($stream)
 $stream.Dispose(); $icon.Dispose(); $brush.Dispose(); $font.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
 
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$dll = Join-Path $engine 'target\x86_64-pc-windows-msvc\release\CoreMessaging.dll'
+$dll = Join-Path $rustTarget 'x86_64-pc-windows-msvc\release\CoreMessaging.dll'
 $exe = Join-Path $out 'PhoenixDrover.exe'
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Core.dll "/win32manifest:$root\app.manifest" "/win32icon:$iconPath" "/out:$exe" "/resource:$dll,CoreMessaging.dll" "/resource:$root\assets\drover.ini,drover.ini" "/resource:$root\assets\drover-packet.bin,drover-packet.bin" "/resource:$root\NOTICE,NOTICE" "/resource:$engine\third_party\minhook\LICENSE.txt,MinHook-LICENSE.txt" "$root\Program.cs"
 Check-Exit 'Build installer'
