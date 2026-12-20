@@ -61,6 +61,30 @@ The loader explanation comes from upstream analysis. Local verification covered 
 
 ## Build
 
+### Automatic media-process support
+
+Starting with v1.3.0, the installer detects the media layout instead of requiring
+an exact Phoenix version. If `discord_media.exe` exists, it checks that the x64
+media library exposes the supported single `dme_get_interface` export, preserves
+the original library, and installs a forwarding carrier that loads Drover in the
+voice process. Older layouts keep using the CoreMessaging carrier alone.
+
+Status checks the voice process when separate media is detected. Disable Direct
+Mode restores both carriers and the original media library. Changed media files
+are never silently overwritten during removal; the backup is retained for manual
+recovery. Updates can still require reinstallation, and an unchanged export name
+cannot guarantee compatibility with every future media ABI.
+
+Verified locally with Phoenix 2.0.101989: Drover loaded in `discord_media.exe`
+and the user confirmed voice connected after the repair.
+
+If you used the earlier local `repair-media.ps1` repair, quit Discord and run
+that script with your Phoenix folder and `-Restore` before disabling the old
+Direct mode installation and installing v1.3.0. The installer keeps those existing
+repair backups intact and asks you to restore them first.
+
+### Build the installer
+
 Requires Rust 1.100.0 with the Windows x64 MSVC target, and Visual Studio 2022 Build Tools with C++ and the Windows SDK. The UI uses the .NET Framework compiler included with Windows.
 
 ```powershell

@@ -21,6 +21,9 @@ $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
     if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
 }
 Check-Exit 'Load C++ tools'
+$mediaCarrier = Join-Path $cache 'discord_media_core.dll'
+& cl.exe /nologo /LD /O2 /GS /W4 "$root\media-carrier.c" "/Fo$cache\media-carrier.obj" /link "/OUT:$mediaCarrier" "/IMPLIB:$cache\media-carrier.lib"
+Check-Exit 'Build media carrier'
 
 Push-Location $engine
 $previousTarget = $env:CARGO_TARGET_DIR
@@ -52,7 +55,7 @@ $stream.Dispose(); $icon.Dispose(); $brush.Dispose(); $font.Dispose(); $graphics
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $dll = Join-Path $rustTarget 'x86_64-pc-windows-msvc\release\CoreMessaging.dll'
 $exe = Join-Path $out 'PhoenixDrover.exe'
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Core.dll "/win32manifest:$root\app.manifest" "/win32icon:$iconPath" "/out:$exe" "/resource:$dll,CoreMessaging.dll" "/resource:$root\assets\drover.ini,drover.ini" "/resource:$root\assets\drover-packet.bin,drover-packet.bin" "/resource:$root\NOTICE,NOTICE" "/resource:$engine\third_party\minhook\LICENSE.txt,MinHook-LICENSE.txt" "$root\Program.cs"
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Core.dll "/win32manifest:$root\app.manifest" "/win32icon:$iconPath" "/out:$exe" "/resource:$dll,CoreMessaging.dll" "/resource:$root\assets\drover.ini,drover.ini" "/resource:$root\assets\drover-packet.bin,drover-packet.bin" "/resource:$root\NOTICE,NOTICE" "/resource:$engine\third_party\minhook\LICENSE.txt,MinHook-LICENSE.txt" "/resource:$mediaCarrier,discord_media_core.dll" "$root\Program.cs" "$root\Media.cs"
 Check-Exit 'Build installer'
 $testRun = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
 if ($testRun.ExitCode -ne 0) { throw 'Installer verification failed. See dist/self-test-error.txt.' }

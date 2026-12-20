@@ -12,8 +12,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Phoenix Drover")]
 [assembly: AssemblyDescription("Direct mode installer for Discord Phoenix")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 internal static class Package
 {
@@ -37,7 +37,7 @@ internal static class Package
         return File.Exists(path) && File.ReadAllLines(path).FirstOrDefault() == "PhoenixDirect/1";
     }
     internal static bool Installed(string dir) {
-        return Names.All(n => File.Exists(Path.Combine(dir, n)) && Hash(File.ReadAllBytes(Path.Combine(dir, n))) == Hash(Bytes(n)));
+        return Names.All(n => File.Exists(Path.Combine(dir, n)) && Hash(File.ReadAllBytes(Path.Combine(dir, n))) == Hash(Bytes(n))) && Media.Installed(dir);
     }
     static Dictionary<string, byte[]> ReadFiles(string dir) {
         return Names.ToDictionary(n => n, n => {
@@ -63,7 +63,7 @@ internal static class Package
             using (p) {
                 string name;
                 try { name = p.ProcessName; } catch { continue; }
-                if (new[] { "Discord", "DiscordCanary", "DiscordPTB", "discord_media_core" }.Contains(name, StringComparer.OrdinalIgnoreCase))
+                if (new[] { "Discord", "DiscordCanary", "DiscordPTB", "discord_media_core", "discord_media" }.Contains(name, StringComparer.OrdinalIgnoreCase))
                     throw new IOException("Quit Discord from its tray icon, then try again.");
             }
         }
@@ -78,9 +78,11 @@ internal static class Package
             foreach (var pair in originals) if (pair.Value != null) File.WriteAllBytes(Path.Combine(backup, pair.Key), pair.Value);
             File.WriteAllLines(Path.Combine(backup, "manifest.txt"), new[] { "PhoenixDirect/1" }.Concat(originals.Where(p => p.Value != null).Select(p => p.Key)).ToArray());
             foreach (string name in Names) File.WriteAllBytes(Path.Combine(dir, name), Bytes(name));
+            Media.Install(dir);
             if (!Installed(dir)) throw new IOException("File verification failed.");
         } catch (Exception error) {
             try {
+                if (Media.Owned(dir)) Media.Remove(dir);
                 foreach (var pair in originals) {
                     string path = Path.Combine(dir, pair.Key);
                     if (pair.Value != null) File.WriteAllBytes(path, pair.Value); else if (File.Exists(path)) File.Delete(path);
@@ -97,10 +99,12 @@ internal static class Package
         bool matchesCurrent = Names.All(n => installed[n] != null && Hash(installed[n]) == Hash(Bytes(n)));
         if (!matchesCurrent && !MatchesPreviousRelease(installed))
             throw new IOException("The installed files are missing or unrecognized. Your backup is in " + backup + ". Use the original installer or restore the backup manually after saving any changes.");
+        if (Media.Owned(dir)) Media.Validate(dir);
         var originalNames = File.ReadAllLines(Path.Combine(backup, "manifest.txt")).Skip(1).ToArray();
         if (originalNames.Any(n => !Names.Contains(n)) || originalNames.Distinct().Count() != originalNames.Length)
             throw new IOException("The backup manifest is invalid.");
         var originals = originalNames.ToDictionary(n => n, n => File.ReadAllBytes(Path.Combine(backup, n)));
+        Media.Remove(dir);
         try {
             foreach (string name in Names) {
                 if (originals.ContainsKey(name)) File.WriteAllBytes(Path.Combine(dir, name), originals[name]);
@@ -143,6 +147,23 @@ internal static class Package
             File.Delete(Path.Combine(dir, "drover.ini"));
             Install(dir); Remove(dir);
             if (Names.Any(n => File.Exists(Path.Combine(dir, n)))) throw new Exception("Clean uninstall failed");
+            // Exercise automatic media detection and preservation using a PE
+            // fixture with the supported single-export layout; never execute it.
+            string media = Path.Combine(dir, "discord_media_core.dll");
+            File.WriteAllText(Path.Combine(dir, "discord_media.exe"), "fixture");
+            File.WriteAllText(media, "unsupported layout");
+            rejected = false; try { Install(dir); } catch (IOException) { rejected = true; }
+            if (!rejected || File.ReadAllText(media) != "unsupported layout" || Owned(dir)) throw new Exception("Unsupported media rollback failed");
+            File.WriteAllBytes(media, Bytes("discord_media_core.dll"));
+            if (!Media.Supports(media)) throw new Exception("Media export detection failed");
+            Install(dir);
+            if (!Installed(dir) || !Media.Owned(dir)) throw new Exception("Separate media install failed");
+            File.AppendAllText(media, "changed");
+            rejected = false; try { Remove(dir); } catch (IOException) { rejected = true; }
+            if (!rejected || !Owned(dir) || !Media.Owned(dir)) throw new Exception("Media changed-file protection failed");
+            File.WriteAllBytes(media, Bytes("discord_media_core.dll"));
+            Remove(dir);
+            if (Media.Owned(dir) || File.Exists(Path.Combine(dir, "phoenix_drover_media_original.dll")) || Hash(File.ReadAllBytes(media)) != Hash(Bytes("discord_media_core.dll"))) throw new Exception("Media restore failed");
             File.WriteAllText(Path.Combine(dir, "test-result.txt"), "passed");
         } finally { Directory.Delete(root, true); }
     }
@@ -250,7 +271,7 @@ internal sealed class MainForm : Form
         bool previousRelease = owned && !installed && Package.PreviousReleaseInstalled(path);
         action.Enabled = valid;
         bool loaded = false, running = false, unavailable = false;
-        if (valid && installed) foreach (string name in new[] { "Discord", "DiscordCanary", "DiscordPTB" }) foreach (var process in Process.GetProcessesByName(name)) using (process) {
+        if (valid && installed) foreach (string name in (Media.Required(path) ? new[] { "discord_media" } : new[] { "Discord", "DiscordCanary", "DiscordPTB" })) foreach (var process in Process.GetProcessesByName(name)) using (process) {
             try {
                 if (!string.Equals(Path.GetDirectoryName(process.MainModule.FileName),path,StringComparison.OrdinalIgnoreCase)) continue;
                 running = true;
@@ -259,7 +280,7 @@ internal sealed class MainForm : Form
         }
         active = loaded;
         status.Text = !valid ? "Phoenix not found" : loaded ? "Loaded in Discord" : installed ? "Installed" : owned ? "Files changed" : "Not installed";
-        note.Text = !valid ? "Select your Phoenix installation to get started." : owned && !installed ? "Your original files are backed up. Restore them before reinstalling." : loaded ? "Direct mode is loaded. No startup helper needed." : installed ? unavailable ? "Installed. Runtime status is unavailable." : running ? "Restart Discord to load Direct mode." : "Open Discord. Direct mode loads automatically." : "Quit Discord, then enable Direct mode.";
+        note.Text = !valid ? "Select your Phoenix installation to get started." : owned && !installed ? "Your original files are backed up. Restore them before reinstalling." : loaded ? "Direct mode is loaded in the voice process. Test a call." : installed ? unavailable ? "Installed. Runtime status is unavailable." : running ? "Restart Discord to load Direct mode." : "Open Discord. Direct mode loads automatically." : "Quit Discord, then enable Direct mode.";
         action.Text = owned ? "Disable Direct Mode" : installed ? "Already installed" : "Enable Direct Mode";
         if (previousRelease) {
             status.Text = "Older release installed";
